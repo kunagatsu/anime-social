@@ -1,0 +1,359 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MediaType {
+  ANIME
+  MANGA
+}
+
+enum MediaSeason {
+  WINTER
+  SPRING
+  SUMMER
+  FALL
+}
+
+enum MediaStatus {
+  NOT_YET_RELEASED
+  RELEASING
+  FINISHED
+  CANCELLED
+}
+
+/// External metadata sources used only for controlled import/bootstrap.
+enum ExternalSource {
+  ANILIST
+}
+
+/// Media-aware tracking status (shared for anime + manga).
+/// UI mapping:
+/// - ANIME: IN_PROGRESS -> Watching, PLANNED -> Plan to watch
+/// - MANGA: IN_PROGRESS -> Reading, PLANNED -> Plan to read
+enum MediaListStatus {
+  IN_PROGRESS
+  COMPLETED
+  DROPPED
+  PLANNED
+}
+
+enum ActivityType {
+  POST_LIKED
+  POST_COMMENTED
+  USER_FOLLOWED
+}
+
+/// Lightweight post categorization for fandom hubs (no moderation workflows yet).
+enum PostCategory {
+  DISCUSSION
+  FANART
+  COSPLAY
+  MEME
+  EDIT
+  GENERAL
+}
+
+model User {
+  id          String  @id @default(cuid())
+  username    String  @unique
+  email       String  @unique
+  passwordHash String
+  displayName String?
+  bio         String?
+  avatarUrl   String?
+  bannerUrl   String?
+  accentColor String?
+
+  /// MVP onboarding state (kept intentionally lightweight).
+  onboardingCompleted   Boolean   @default(false)
+  onboardingCompletedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  posts        Post[]
+  comments     Comment[]
+  postLikes    PostLike[]
+  mediaList    MediaListEntry[]
+  customLists  CustomList[]
+  following    Follow[] @relation("UserFollowing")
+  followers    Follow[] @relation("UserFollowers")
+  onboardingPicks UserOnboardingPick[]
+
+  receivedActivity Activity[] @relation("ActivityRecipient")
+  actedActivity    Activity[] @relation("ActivityActor")
+  followTargetActivity Activity[] @relation("ActivityFollowTarget")
+
+  @@index([createdAt])
+}
+
+/// Lightweight onboarding taste picks.
+/// This avoids overloading list status semantics while keeping onboarding lightweight.
+model UserOnboardingPick {
+  userId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  mediaId String
+  media   Media @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([userId, mediaId])
+  @@index([userId, createdAt])
+  @@index([mediaId])
+}
+
+model Media {
+  id             String  @id @default(cuid())
+  type           MediaType
+  slug           String  @unique
+  titleRomaji    String
+  titleEnglish   String?
+  titleNative    String?
+  synopsis       String?
+  coverImageUrl  String?
+  bannerImageUrl String?
+  status         MediaStatus?
+  averageScore   Int?
+
+  /// When imported, we track the external identity to prevent duplicates.
+  externalSource ExternalSource?
+  externalId     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  animeDetails AnimeDetails?
+  mangaDetails MangaDetails?
+  characters  Character[]
+
+  posts            Post[]
+  mediaListUsers   MediaListEntry[]
+  customListItems  CustomListItem[]
+  onboardingPickedBy UserOnboardingPick[]
+
+  @@unique([externalSource, externalId])
+  @@index([slug])
+  @@index([type, createdAt])
+  @@index([averageScore])
+  @@index([createdAt])
+}
+
+model AnimeDetails {
+  mediaId String @id
+  media   Media  @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  season     MediaSeason?
+  seasonYear Int?
+  episodes   Int?
+}
+
+model MangaDetails {
+  mediaId String @id
+  media   Media  @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  chapters Int?
+  volumes  Int?
+}
+
+model Character {
+  id       String @id @default(cuid())
+  slug     String
+  name     String
+  nameNative String?
+  description String?
+  imageUrl String?
+  sortOrder Int?
+
+  externalSource ExternalSource?
+  externalId     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  mediaId String
+  media   Media @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  posts Post[]
+
+  @@unique([mediaId, slug])
+  @@unique([externalSource, externalId])
+  @@index([mediaId, sortOrder])
+  @@index([mediaId, name])
+}
+
+model Post {
+  id      String @id @default(cuid())
+  content String
+  imageUrl String?
+  category PostCategory @default(GENERAL)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  authorId String
+  author   User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  /// Required media attachment (anime or manga).
+  mediaId String
+  media   Media @relation(fields: [mediaId], references: [id], onDelete: Restrict)
+
+  /// Optional character attachment (must belong to the media).
+  characterId String?
+  character   Character? @relation(fields: [characterId], references: [id], onDelete: SetNull)
+
+  comments Comment[]
+  likes    PostLike[]
+  activities Activity[]
+
+  @@index([createdAt])
+  @@index([authorId, createdAt])
+  @@index([mediaId, createdAt])
+  @@index([mediaId, category, createdAt])
+  @@index([characterId, createdAt])
+}
+
+model Comment {
+  id      String @id @default(cuid())
+  content String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  postId String
+  post   Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  authorId String
+  author   User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  activities Activity[]
+
+  @@index([postId, createdAt])
+  @@index([authorId, createdAt])
+}
+
+model PostLike {
+  userId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  postId String
+  post   Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([userId, postId])
+  @@index([postId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model Follow {
+  followerId String
+  follower   User @relation("UserFollowing", fields: [followerId], references: [id], onDelete: Cascade)
+
+  followingId String
+  following   User @relation("UserFollowers", fields: [followingId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([followerId, followingId])
+  @@index([followingId, createdAt])
+  @@index([followerId, createdAt])
+}
+
+model Activity {
+  id        String       @id @default(cuid())
+  dedupeKey String       @unique
+  type      ActivityType
+
+  recipientUserId String
+  recipient       User @relation("ActivityRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  actorUserId String
+  actor     User @relation("ActivityActor", fields: [actorUserId], references: [id], onDelete: Cascade)
+
+  postId    String?
+  post      Post? @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  commentId String?
+  comment   Comment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  /// For `USER_FOLLOWED`, this can be set to the followed user (usually equals `recipientUserId`).
+  followTargetUserId String?
+  followTargetUser   User? @relation("ActivityFollowTarget", fields: [followTargetUserId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  readAt    DateTime?
+
+  @@index([recipientUserId, createdAt])
+  @@index([recipientUserId, readAt])
+  @@index([type, createdAt])
+  @@index([postId])
+}
+
+model MediaListEntry {
+  id     String @id @default(cuid())
+  status MediaListStatus
+
+  score    Int?
+  progress Int?
+  notes    String?
+
+  startedAt   DateTime?
+  completedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  mediaId String
+  media   Media @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, mediaId])
+  @@index([userId, updatedAt])
+  @@index([mediaId])
+  @@index([status, updatedAt])
+}
+
+model CustomList {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+  isPublic    Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  items CustomListItem[]
+
+  @@unique([userId, name])
+  @@index([userId, updatedAt])
+  @@index([isPublic, updatedAt])
+}
+
+model CustomListItem {
+  id       String @id @default(cuid())
+  position Int
+  note     String?
+
+  createdAt DateTime @default(now())
+
+  listId String
+  list   CustomList @relation(fields: [listId], references: [id], onDelete: Cascade)
+
+  mediaId String
+  media   Media @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([listId, mediaId])
+  @@index([listId, position])
+  @@index([mediaId])
+}

@@ -1,0 +1,11 @@
+node_modules
+.tools
+.next
+dist
+coverage
+.turbo
+.expo
+android
+ios
+
+pnpm-lock.yaml

@@ -1,0 +1,11 @@
+{
+  "name": "@anime-social/config",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared configuration for the anime-social monorepo.",
+  "files": [
+    "tsconfig",
+    "eslint",
+    "prettier"
+  ]
+}

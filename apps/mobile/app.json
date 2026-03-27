@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "anime-social",
+    "slug": "anime-social",
+    "scheme": "anime-social",
+    "version": "0.0.1",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "assetBundlePatterns": ["**/*"],
+    "plugins": ["expo-router", "expo-image-picker"],
+    "ios": {
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Allow access to your photo library to attach an image to a post."
+      }
+    }
+  }
+}
